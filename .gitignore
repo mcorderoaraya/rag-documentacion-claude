@@ -1,0 +1,16 @@
+# Documentación descargada (contenido de Anthropic)
+claude-docs/
+llms.txt
+
+# Índice, modelos y entorno
+rag/data/
+rag/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Secretos y configuración local
+.env
+.env.*
+.claude/

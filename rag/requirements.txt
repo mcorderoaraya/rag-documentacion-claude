@@ -1,0 +1,9 @@
+claude-agent-sdk==0.2.195
+fastapi==0.168.1
+uvicorn==0.58.0
+fastembed==0.10.0
+numpy==2.5.5
+# pruebas
+pytest==9.2.0
+httpx==0.29.0
+psutil==7.2.2

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentación de Claude · consulta local · AlmaDesign</title>
+  <link rel="icon" href="/static/img/isotipo-circular-32px.png">
+  <link rel="stylesheet" href="/static/estilos.css">
+  <script src="/static/vendor/marked.umd.js" defer></script>
+  <script src="/static/vendor/purify.min.js" defer></script>
+  <script src="/static/vendor/mermaid.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="cabecera">
+    <a class="marca" href="/" aria-label="AlmaDesign, inicio">
+      <img src="/static/img/logo-horizontal-sin-lema-beige.svg" alt="AlmaDesign">
+    </a>
+    <span class="cabecera-etiqueta">Consulta local</span>
+  </header>
+
+  <main>
+    <section class="portada">
+      <p class="antetitulo">RAG sobre la documentación oficial</p>
+      <h1>Pregunta a la documentación de Claude, en español</h1>
+      <p class="bajada">Un agente Claude Sonnet 5.5 busca en la copia descargada y verificada de
+        platform.claude.com, responde en Markdown y cita la página oficial de cada dato.
+        Si no está en la documentación, te lo dice.</p>
+      <dl class="cifras" id="cifras">
+        <div><dt>Corrida (UTC)</dt><dd id="c-corrida">…</dd></div>
+        <div><dt>Páginas</dt><dd id="c-paginas">…</dd></div>
+        <div><dt>Fragmentos</dt><dd id="c-trozos">…</dd></div>
+        <div><dt>Modelo</dt><dd id="c-modelo">…</dd></div>
+      </dl>
+    </section>
+
+    <section class="chat" aria-label="Chat">
+      <div class="chat-barra">
+        <h2>Conversación</h2>
+        <div class="chat-acciones">
+          <button type="button" class="secundario" id="b-exportar" disabled>Exportar .md</button>
+          <button type="button" class="secundario" id="b-nueva">Nueva conversación</button>
+        </div>
+      </div>
+
+      <div class="mensajes" id="mensajes" aria-live="polite">
+        <div class="vacio" id="vacio">
+          <p>Prueba con una de estas preguntas:</p>
+          <div class="ejemplos">
+            <button type="button" class="ejemplo">¿Cómo activo el caché de prompts y cuánto dura?</button>
+            <button type="button" class="ejemplo">¿Qué niveles de esfuerzo tiene Sonnet 5.5 y cuál es el valor por defecto?</button>
+            <button type="button" class="ejemplo">¿Cómo obtengo respuestas en JSON que cumplan un esquema?</button>
+          </div>
+        </div>
+      </div>
+
+      <form class="entrada" id="formulario">
+        <label for="pregunta" class="oculto">Tu pregunta</label>
+        <textarea id="pregunta" rows="2" maxlength="4000" required
+                  placeholder="Escribe tu pregunta. Enter envía; Shift+Enter, nueva línea."></textarea>
+        <button type="submit" id="b-enviar">Enviar</button>
+      </form>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <p>AlmaDesign · Herramienta local en 127.0.0.1. Las respuestas usan el cupo de tu suscripción de Claude.
+      La documentación pertenece a Anthropic; cada cita enlaza a la página oficial.</p>
+  </footer>
+</body>
+</html>
