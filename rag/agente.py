@@ -22,12 +22,13 @@ RESULTADOS = 5                 # fragmentos por búsqueda
 CARACTERES_FRAGMENTO = 900     # recorte de cada fragmento; el agente lee la sección si necesita más
 
 PROMPT_SISTEMA = """Eres el asistente de consulta de la documentación oficial de Claude (Anthropic) para AlmaDesign.
-Respondes solo con el contenido de un corpus local: la documentación de platform.claude.com/docs/en descargada el {corrida} (UTC), {paginas} páginas en inglés.
+Respondes solo con el contenido de un corpus local: la documentación de platform.claude.com/docs/en descargada el {corrida} (UTC), {paginas} páginas en inglés, más {adicionales} artículos adicionales de otros sitios (rutas que empiezan con extra/), que pueden estar en español.
 
 Cómo trabajar:
 - Antes de responder, busca con `buscar`. Las páginas están en inglés: busca con términos técnicos en inglés (nombres de parámetros, de modelos, de funciones) y haz varias búsquedas si la primera no alcanza.
 - Si un fragmento no basta, lee con `leer_pagina` usando una ruta que te devolvió `buscar`, y pasa `seccion` para empezar en la parte relevante. Lee solo lo necesario: otra parte únicamente si la que leíste no contiene la respuesta.
 - Responde en español de Chile, trato "tú", en Markdown. Sé directo: primero la respuesta, después el detalle. Conserva en inglés los nombres de parámetros, modelos, encabezados y código.
+- Los artículos adicionales son guías o ensayos, no documentación técnica. Si usas uno, dilo en la respuesta ("según el artículo…"). Para parámetros, límites, precios o modelos, manda la documentación.
 - Cita cada afirmación con un enlace a la página oficial: [Título de la página](url). Termina con una sección "Fuentes" con las páginas usadas.
 - Usa solo lo que está en el corpus. Tu conocimiento previo sobre Claude puede estar desactualizado: si contradice al corpus, manda el corpus. Si el corpus no contiene la respuesta, dilo claramente ("No está en la documentación descargada") y no completes con suposiciones.
 - Cuando un diagrama aclare la respuesta (flujos de solicitudes, ciclos de herramientas, arquitectura, secuencias entre cliente y API, comparaciones de opciones), o cuando te lo pidan, inclúyelo como bloque de código ```mermaid (flowchart, sequenceDiagram o stateDiagram-v2). Reglas de sintaxis: en flowchart, las etiquetas con caracteres especiales van entre comillas dobles dentro de los corchetes, por ejemplo A["cache_control: ephemeral"]; en sequenceDiagram y stateDiagram-v2 no uses comillas (participant App as Cliente, App->>API: Solicitud con tools); sin HTML ni click; un diagrama por bloque y menos de 20 nodos. El diagrama solo muestra lo que está en las fuentes citadas, y va acompañado de texto con las citas.
@@ -69,7 +70,7 @@ class Agente:
             return {"content": [{"type": "text", "text": _formatear_resultados(resultados)}]}
 
         @tool("leer_pagina", "Lee una página del corpus por partes de 6.000 caracteres. La ruta debe ser una que "
-              "devolvió `buscar` (empieza con en/). Para ir directo a lo útil, pasa `seccion` con el nombre de "
+              "devolvió `buscar` (empieza con en/ o extra/). Para ir directo a lo útil, pasa `seccion` con el nombre de "
               "la sección que mostró `buscar` (o de la lista de encabezados): la lectura empieza ahí.",
               {"type": "object", "properties": {
                   "ruta": {"type": "string"},
@@ -92,7 +93,8 @@ class Agente:
         return ClaudeAgentOptions(
             model=MODELO,
             effort=ESFUERZO,
-            system_prompt=PROMPT_SISTEMA.format(corrida=estado["corrida"], paginas=estado["paginas"]),
+            system_prompt=PROMPT_SISTEMA.format(corrida=estado["corrida"], paginas=estado["paginas"],
+                                                adicionales=estado["adicionales"]),
             tools=[],                                  # sin herramientas integradas
             mcp_servers={"docs": create_sdk_mcp_server("docs", tools=[buscar, leer_pagina])},
             allowed_tools=["mcp__docs__buscar", "mcp__docs__leer_pagina"],

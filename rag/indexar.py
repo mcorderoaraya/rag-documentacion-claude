@@ -13,6 +13,7 @@ import numpy as np
 
 from . import DB, DATOS, MODELOS
 from .corpus import Pagina, verificar
+from .extras import paginas_extras
 
 MAX_CARACTERES = 1600          # ~400 tokens en inglés
 MIN_CARACTERES = 40           # trozos más cortos se descartan (solo encabezados, separadores)
@@ -168,8 +169,8 @@ def _borrar_pagina(con: sqlite3.Connection, ruta: str) -> None:
     con.execute("DELETE FROM paginas WHERE ruta=?", (ruta,))
 
 
-def _insertar_pagina(con: sqlite3.Connection, corrida: Path, p: Pagina) -> int:
-    crudo = (corrida / p.ruta).read_text(encoding="utf-8", errors="replace")
+def _insertar_pagina(con: sqlite3.Connection, carpeta: Path, p: Pagina) -> int:
+    crudo = (carpeta / p.ruta).read_text(encoding="utf-8", errors="replace")
     meta, cuerpo = frontmatter(crudo)
     titulo = meta.get("title") or Path(p.ruta).stem
     url = meta.get("url") or p.url.removesuffix(".md")      # página HTML oficial, no el .md crudo
@@ -184,9 +185,12 @@ def _insertar_pagina(con: sqlite3.Connection, corrida: Path, p: Pagina) -> int:
     return len(trozos)
 
 
-def indexar(corrida: Path, db: Path = DB, vectores: bool = True, log=print, variante: str = VARIANTE) -> dict:
-    """Verifica la corrida y actualiza el índice solo con lo que cambió (por sha256)."""
+def indexar(corrida: Path, db: Path = DB, vectores: bool = True, log=print, variante: str = VARIANTE,
+            extras: Path | None = None) -> dict:
+    """Verifica la corrida (y los artículos de `extras`) e indexa solo lo que cambió (por sha256)."""
     paginas = {p.ruta: p for p in verificar(corrida)}
+    adicionales = {p.ruta: p for p in paginas_extras(extras)} if extras else {}
+    paginas |= adicionales
     con = conectar(db)
     previas = dict(con.execute("SELECT ruta, sha256 FROM paginas"))
     formato = con.execute("SELECT v FROM meta WHERE k='formato'").fetchone()
@@ -196,7 +200,7 @@ def indexar(corrida: Path, db: Path = DB, vectores: bool = True, log=print, vari
     nuevas = [r for r in paginas if r not in previas]
     modificadas = [r for r in paginas if r in previas and previas[r] != paginas[r].sha256]
     eliminadas = [r for r in previas if r not in paginas]
-    log(f"Corrida {corrida.name}: {len(paginas)} páginas verificadas. "
+    log(f"Corrida {corrida.name}: {len(paginas) - len(adicionales)} páginas verificadas y {len(adicionales)} artículos adicionales. "
         f"Nuevas {len(nuevas)}, modificadas {len(modificadas)}, eliminadas {len(eliminadas)}.")
 
     with con:
@@ -204,7 +208,7 @@ def indexar(corrida: Path, db: Path = DB, vectores: bool = True, log=print, vari
             _borrar_pagina(con, r)
         n = 0
         for i, r in enumerate(nuevas + modificadas, 1):
-            n += _insertar_pagina(con, corrida, paginas[r])
+            n += _insertar_pagina(con, extras if r in adicionales else corrida, paginas[r])
             if i % 200 == 0:
                 log(f"  troceadas {i}/{len(nuevas) + len(modificadas)} páginas")
         con.execute("INSERT OR REPLACE INTO meta VALUES ('corrida', ?)", (corrida.name,))
@@ -225,7 +229,7 @@ def indexar(corrida: Path, db: Path = DB, vectores: bool = True, log=print, vari
                 (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),))
     con.commit()
     con.close()
-    return {"paginas": len(paginas), "nuevas": len(nuevas), "modificadas": len(modificadas),
+    return {"paginas": len(paginas) - len(adicionales), "adicionales": len(adicionales), "nuevas": len(nuevas), "modificadas": len(modificadas),
             "eliminadas": len(eliminadas), "vectores_nuevos": calculados, "vectores_borrados": borrados}
 
 

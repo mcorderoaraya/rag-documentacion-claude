@@ -27,6 +27,16 @@ Hace en cadena:
 
 También se pueden correr por separado: `descargar`, `verificar`, `indexar`. Con el servidor abierto no hace falta reiniciarlo: recarga el índice en la siguiente pregunta.
 
+## Artículos adicionales
+
+`fuentes-adicionales.txt`, en la raíz del proyecto, lista artículos que no son parte de la documentación (por ejemplo, las guías de `claude.com/resources`). Escribe un enlace `https` por línea y ejecuta:
+
+```powershell
+rag\.venv\Scripts\python -m rag extras
+```
+
+Baja cada artículo, lo convierte a Markdown en `data/extras/`, lo verifica y lo indexa. `actualizar` también los refresca. Si un enlace falla, avisa y conserva la copia anterior; si lo quitas de la lista, sale del índice. Solo sirve para páginas que traen el texto en su HTML, no para PDF ni sitios con inicio de sesión. El chat aclara cuándo una respuesta viene de un artículo y no de la documentación.
+
 Si cambió tu login de Claude Code y el chat responde `Failed to authenticate`, ejecuta `claude auth login`.
 
 ## Cómo funciona
@@ -34,6 +44,7 @@ Si cambió tu login de Claude Code y el chat responde `Failed to authenticate`, 
 | Archivo | Qué hace |
 |---|---|
 | `corpus.py` | Elige la última corrida y la verifica contra `manifest.tsv` |
+| `extras.py` | Baja los enlaces de `fuentes-adicionales.txt` y los convierte a Markdown |
 | `indexar.py` | Trocea por encabezados (máx. ~400 tokens) y guarda en `data/index.sqlite`: texto en SQLite FTS5 y vectores `multilingual-e5-small` |
 | `buscar.py` | Búsqueda híbrida: BM25 + similitud de vectores, fusionadas por RRF. La referencia `en/api/` pesa la mitad salvo que la pregunta trate de la API |
 | `agente.py` | Claude Agent SDK, `claude-sonnet-5-5`, esfuerzo `medium`. Solo dos herramientas: `buscar` y `leer_pagina`. Sin acceso a disco, comandos ni web; no hereda tus `CLAUDE.md`, hooks ni MCP |

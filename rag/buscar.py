@@ -8,13 +8,14 @@ from pathlib import Path
 
 import numpy as np
 
-from . import CORRIDAS, DB
+from . import CORRIDAS, DB, EXTRAS
 from .indexar import DIM, conectar, frontmatter, modelo_embeddings, texto_consulta, variante_del_indice
 
 RRF_K = 60
 CANDIDATOS = 80
 PESO_API = 0.5            # la referencia API pesa la mitad salvo que la pregunta sea sobre la API
 MAX_POR_PAGINA = 2
+MAX_EXTRAS = 2            # fragmentos de artículos que se suman a los k de la documentación
 CARACTERES_PARTE = 6000   # tamaño de cada parte que devuelve leer_pagina (~1.500 tokens)
 
 PALABRAS_API = re.compile(
@@ -92,6 +93,8 @@ class Buscador:
             self.hashes = [h for h, _ in filas]
             self.matriz = (np.frombuffer(b"".join(v for _, v in filas), dtype=np.float32).reshape(-1, DIM)
                            if filas else np.zeros((0, DIM), dtype=np.float32))
+            # trozos de artículos adicionales -> su ruta (ver _limitar_extras)
+            self.de_extras = dict(self.con.execute("SELECT hash, ruta FROM trozos WHERE ruta LIKE 'extra/%'"))
             self._version = version
 
     @property
@@ -108,13 +111,27 @@ class Buscador:
         return {
             "corrida": self._meta("corrida"),
             "actualizado": self._meta("actualizado"),
-            "paginas": c.execute("SELECT count(*) FROM paginas").fetchone()[0],
+            "paginas": c.execute("SELECT count(*) FROM paginas WHERE ruta NOT LIKE 'extra/%'").fetchone()[0],
+            "adicionales": c.execute("SELECT count(*) FROM paginas WHERE ruta LIKE 'extra/%'").fetchone()[0],
             "trozos": c.execute("SELECT count(*) FROM trozos").fetchone()[0],
             "vectores": len(self.hashes),
             "modelo_vectores": variante_del_indice(c),
         }
 
     # ------------------------------------------------------------ búsqueda
+    def _limitar_extras(self, hashes) -> list[str]:
+        """Deja pocos trozos por artículo: uno en español coparía los candidatos de toda pregunta en español."""
+        cuenta: dict[str, int] = {}
+        salida = []
+        for h in hashes:
+            ruta = self.de_extras.get(h)
+            if ruta:
+                cuenta[ruta] = cuenta.get(ruta, 0) + 1
+                if cuenta[ruta] > MAX_POR_PAGINA:
+                    continue
+            salida.append(h)
+        return salida[:CANDIDATOS]
+
     def _por_texto(self, consulta: str) -> list[str]:
         q = consulta_fts(consulta)
         if not q:
@@ -122,16 +139,17 @@ class Buscador:
         filas = self.con.execute(
             "SELECT t.hash FROM trozos_fts f JOIN trozos t ON t.id = f.rowid "
             "WHERE trozos_fts MATCH ? ORDER BY bm25(trozos_fts, 3.0, 2.0, 1.0) LIMIT ?",
-            (q, CANDIDATOS * 3)).fetchall()
-        return list(dict.fromkeys(h for (h,) in filas))[:CANDIDATOS]
+            (q, CANDIDATOS * 3 + len(self.de_extras))).fetchall()
+        return self._limitar_extras(dict.fromkeys(h for (h,) in filas))
 
     def _por_vector(self, consulta: str) -> list[str]:
         if not len(self.hashes):
             return []
         v = np.asarray(next(iter(self.modelo.embed([texto_consulta(consulta)]))), dtype=np.float32)
         sims = self.matriz @ v
-        top = np.argpartition(-sims, min(CANDIDATOS, len(sims) - 1))[:CANDIDATOS]
-        return [self.hashes[i] for i in top[np.argsort(-sims[top])]]
+        n = CANDIDATOS + len(self.de_extras)
+        top = np.argpartition(-sims, min(n, len(sims) - 1))[:n]
+        return self._limitar_extras(self.hashes[i] for i in top[np.argsort(-sims[top])])
 
     def _representante(self, h: str) -> sqlite3.Row | tuple:
         """Entre trozos idénticos, prefiere la guía sobre la referencia API y la versión no-Bedrock."""
@@ -141,6 +159,7 @@ class Buscador:
         return min(filas, key=lambda f: (f[1].startswith("en/api/"), "/bedrock/" in f[1], len(f[1])))
 
     def buscar(self, consulta: str, k: int = 8) -> list[dict]:
+        """Los k mejores fragmentos de la documentación, más hasta MAX_EXTRAS de artículos adicionales."""
         self.recargar()
         consulta = consulta.strip()[:500]
         if not consulta:
@@ -148,10 +167,12 @@ class Buscador:
         ampliada = expandir(consulta)
         puntajes: dict[str, float] = {}
         for lista in (self._por_texto(ampliada), self._por_vector(ampliada)):
-            for rango, h in enumerate(lista):
+            rango = 0                              # los artículos no corren el puesto de la documentación
+            for h in lista:
                 puntajes[h] = puntajes.get(h, 0.0) + 1.0 / (RRF_K + rango + 1)
+                rango += h not in self.de_extras
         sobre_api = bool(PALABRAS_API.search(consulta))
-        resultados, por_pagina = [], {}
+        resultados, por_pagina, docs, extras = [], {}, 0, 0
         candidatos = []
         for h, s in puntajes.items():
             id_, ruta, titulo, seccion, texto, url = self._representante(h)
@@ -159,12 +180,14 @@ class Buscador:
                 s *= PESO_API
             candidatos.append((s, ruta, titulo, seccion, texto, url))
         for s, ruta, titulo, seccion, texto, url in sorted(candidatos, key=lambda c: -c[0]):
-            if por_pagina.get(ruta, 0) >= MAX_POR_PAGINA:
+            es_extra = ruta.startswith("extra/")
+            if por_pagina.get(ruta, 0) >= MAX_POR_PAGINA or (es_extra and extras >= MAX_EXTRAS):
                 continue
+            docs, extras = docs + (not es_extra), extras + es_extra
             por_pagina[ruta] = por_pagina.get(ruta, 0) + 1
             resultados.append({"ruta": ruta, "url": url, "titulo": titulo, "seccion": seccion,
                                "texto": texto[:1400], "puntaje": round(s, 5)})
-            if len(resultados) >= k:
+            if docs >= k:
                 break
         return resultados
 
@@ -178,8 +201,8 @@ class Buscador:
         fila = self.con.execute("SELECT url, titulo FROM paginas WHERE ruta=?", (ruta,)).fetchone()
         if not fila:
             raise ValueError(f"La ruta {ruta!r} no está en el índice. Usa una ruta devuelta por buscar.")
-        corrida = self._meta("corrida")
-        _, cuerpo = frontmatter((CORRIDAS / corrida / ruta).read_text(encoding="utf-8", errors="replace"))
+        carpeta = EXTRAS if ruta.startswith("extra/") else CORRIDAS / self._meta("corrida")
+        _, cuerpo = frontmatter((carpeta / ruta).read_text(encoding="utf-8", errors="replace"))
         cuerpo = cuerpo.replace("\x00", "")
         total = max(1, -(-len(cuerpo) // CARACTERES_PARTE))
         encabezados = re.findall(r"^#{2,3} .+$", cuerpo, re.M)

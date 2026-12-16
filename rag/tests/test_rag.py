@@ -7,6 +7,7 @@ import pytest
 from rag import CORRIDAS
 from rag.buscar import Buscador, consulta_fts
 from rag.corpus import CorpusError, ultima_corrida, verificar
+from rag.extras import ExtraError, a_markdown, actualizar_extras, leer_lista, paginas_extras, ruta_de
 from rag.indexar import MAX_CARACTERES, conectar, frontmatter, indexar, trocear
 
 ANTERIOR = CORRIDAS / "2026-12-16T01-31-08Z"
@@ -139,6 +140,73 @@ def test_cambio_de_variante_recalcula_vectores(tmp_path):
 
 
 # ---------------------------------------------------------------- búsqueda
+# ---------------------------------------------------------------- artículos adicionales
+URL_EXTRA = "https://x.com/es/articulo"
+HTML_EXTRA = ("<html><head><title>T | Sitio</title></head><body><nav>Menú</nav><main><article><h1>Guía SDLC</h1>"
+              "<div class='w-richtext'><style>.a{}</style><h2>Etapas</h2><p>Usa <code>intent.md</code> y "
+              "<a href='/doc'>la guía</a><a href='javascript:alert(1)'>mala</a></p><ul><li>Plan</li><li>Build</li></ul>"
+              "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>"
+              "<pre># no es título\n  sangría</pre><p>" + "relleno " * 120 + "</p></div></article></main></body></html>")
+SILENCIO = lambda *_: None
+
+
+def _extras(tmp: Path, bajar=lambda _: HTML_EXTRA, urls=(URL_EXTRA,)):
+    lista = tmp / "lista.txt"
+    lista.write_text("# comentario\n\n" + "\n".join(urls), encoding="utf-8")
+    return actualizar_extras(lista, tmp / "extras", bajar=bajar, log=SILENCIO)
+
+
+def test_articulo_a_markdown():
+    titulo, md = a_markdown(HTML_EXTRA, URL_EXTRA)
+    assert titulo == "Guía SDLC"
+    for esperado in ("## Etapas", "`intent.md`", "[la guía](https://x.com/doc)", "- Plan\n- Build",
+                     "| A | B |\n| --- | --- |\n| 1 | 2 |", "```\n# no es título\n  sangría\n```"):
+        assert esperado in md
+    assert "Menú" not in md and ".a{}" not in md and "javascript" not in md
+
+
+def test_articulo_sin_texto_se_rechaza():
+    with pytest.raises(ExtraError, match="texto suficiente"):
+        a_markdown("<html><body><div id='app'></div></body></html>", URL_EXTRA)
+
+
+def test_lista_rechaza_enlaces_sin_https(tmp_path):
+    for malo in ("file:///c:/secreto.txt", "http://x.com/a", "https://"):
+        (tmp_path / "l.txt").write_text(malo, encoding="utf-8")
+        with pytest.raises(ExtraError, match="no válido"):
+            leer_lista(tmp_path / "l.txt")
+    assert ".." not in ruta_de("https://x.com/../../etc/passwd")
+
+
+def test_extras_conserva_la_copia_si_falla_y_borra_lo_quitado(tmp_path):
+    def falla(_):
+        raise OSError("sin red")
+    assert _extras(tmp_path) == []
+    assert _extras(tmp_path, bajar=falla) == [URL_EXTRA]
+    assert [p.url for p in paginas_extras(tmp_path / "extras")] == [URL_EXTRA]
+    _extras(tmp_path, urls=())
+    assert paginas_extras(tmp_path / "extras") == [] and not list((tmp_path / "extras").rglob("*.md"))
+
+
+def test_extras_se_indexan_se_leen_y_se_quitan(tmp_path, monkeypatch):
+    corrida, db, extras = _corrida_falsa(tmp_path), tmp_path / "i.sqlite", tmp_path / "extras"
+    _extras(tmp_path)
+    r = indexar(corrida, db=db, vectores=False, log=SILENCIO, extras=extras)
+    assert (r["paginas"], r["adicionales"], r["nuevas"]) == (1, 1, 2)
+    monkeypatch.setattr("rag.buscar.EXTRAS", extras)
+    b = Buscador(db=db)
+    assert (b.estado()["paginas"], b.estado()["adicionales"]) == (1, 1)
+    hallado = b.buscar("SDLC")[0]
+    assert (hallado["url"], hallado["titulo"]) == (URL_EXTRA, "Guía SDLC")
+    assert "## Etapas" in b.leer_pagina(hallado["ruta"])["texto"]
+    b.recargar(forzar=True)
+    una = next(iter(b.de_extras.values()))
+    b.de_extras = {f"h{i}": una for i in range(50)}        # un artículo no copa los candidatos
+    assert b._limitar_extras([f"h{i}" for i in range(50)] + ["doc"]) == ["h0", "h1", "doc"]
+    _extras(tmp_path, urls=())
+    assert indexar(corrida, db=db, vectores=False, log=SILENCIO, extras=extras)["eliminadas"] == 1
+
+
 def test_consulta_fts_saneada():
     q = consulta_fts('¿Cómo uso "prompt caching"? DROP TABLE x; NEAR(a b) *')
     assert '"' + 'caching' + '"' in q and ";" not in q and "(" not in q and "*" not in q

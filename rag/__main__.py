@@ -4,7 +4,8 @@ Uso (desde la carpeta documentacion_claude):
   rag\\.venv\\Scripts\\python -m rag verificar    # comprueba la última corrida
   rag\\.venv\\Scripts\\python -m rag indexar      # verifica y reindexa solo lo que cambió
   rag\\.venv\\Scripts\\python -m rag descargar    # nueva corrida con download-claude-docs.sh
-  rag\\.venv\\Scripts\\python -m rag actualizar   # descargar + verificar + indexar
+  rag\\.venv\\Scripts\\python -m rag extras       # baja los artículos de fuentes-adicionales.txt e indexa
+  rag\\.venv\\Scripts\\python -m rag actualizar   # descargar + extras + verificar + indexar
   rag\\.venv\\Scripts\\python -m rag servir       # landing con chat en http://127.0.0.1:8770
   rag\\.venv\\Scripts\\python -m rag buscar "texto"   # prueba la búsqueda sin el agente
 """
@@ -17,8 +18,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import CORRIDAS, RAIZ
+from . import CORRIDAS, EXTRAS, RAIZ
 from .corpus import CorpusError, ultima_corrida, verificar
+from .extras import ExtraError, actualizar_extras
 
 
 def _bash() -> str:
@@ -44,7 +46,7 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="python -m rag", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("comando", choices=["verificar", "indexar", "descargar", "actualizar", "servir", "buscar"])
+    ap.add_argument("comando", choices=["verificar", "indexar", "descargar", "extras", "actualizar", "servir", "buscar"])
     ap.add_argument("texto", nargs="?", help="consulta para `buscar`")
     ap.add_argument("--corrida", help="carpeta de corrida (por defecto la más reciente)")
     ap.add_argument("--puerto", type=int, default=8770)
@@ -53,12 +55,14 @@ def main() -> None:
     try:
         if a.comando in ("descargar", "actualizar"):
             descargar()
+        if a.comando in ("extras", "actualizar"):
+            actualizar_extras()                    # un enlace caído avisa, pero no detiene la actualización
         corrida = Path(a.corrida) if a.corrida else ultima_corrida(CORRIDAS)
         if a.comando in ("verificar", "descargar"):
             print(f"{corrida.name}: {len(verificar(corrida))} páginas íntegras.")
-        elif a.comando in ("indexar", "actualizar"):
+        elif a.comando in ("indexar", "extras", "actualizar"):
             from .indexar import indexar
-            print(indexar(corrida))
+            print(indexar(corrida, extras=EXTRAS))
         elif a.comando == "buscar":
             from .buscar import Buscador
             for r in Buscador().buscar(a.texto or "", k=8):
@@ -69,6 +73,8 @@ def main() -> None:
             uvicorn.run(app, host="127.0.0.1", port=a.puerto, log_level="info")
     except CorpusError as e:
         sys.exit(f"ERROR de corpus: {e}")
+    except ExtraError as e:
+        sys.exit(f"ERROR en fuentes adicionales: {e}")
 
 
 if __name__ == "__main__":

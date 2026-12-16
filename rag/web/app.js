@@ -87,7 +87,8 @@ async function cargarEstado() {
     const e = await r.json();
     estadoApp.info = e;
     $("c-corrida").textContent = (e.corrida || "—").replace(/T(\d\d)-(\d\d)-\d\dZ$/, " $1:$2");
-    $("c-paginas").textContent = e.paginas.toLocaleString("es-CL");
+    $("c-paginas").textContent = e.paginas.toLocaleString("es-CL") +
+      (e.adicionales ? ` + ${e.adicionales} ${e.adicionales === 1 ? "artículo" : "artículos"}` : "");
     $("c-trozos").textContent = e.trozos.toLocaleString("es-CL");
     $("c-modelo").textContent = `Sonnet 5.5 · esfuerzo ${e.esfuerzo === "medium" ? "medio" : e.esfuerzo}`;
   } catch {

@@ -1,0 +1,3 @@
+# Artículos que el RAG consulta además de la documentación. Un enlace https por línea.
+# Después de cambiar la lista: rag\.venv\Scripts\python -m rag extras
+https://claude.com/es/resources/articles/the-ai-native-sdlc-playbook
