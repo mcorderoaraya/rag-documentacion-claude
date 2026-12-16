@@ -26,6 +26,9 @@ VARIANTES = {
 }
 VARIANTE = os.environ.get("RAG_VECTORES", "q8")
 VARIANTE_HEREDADA = "fp32"     # índices creados antes de existir la marca en meta
+# Súbela al cambiar cómo se leen o trocean las páginas: el índice se rehace aunque no cambie su sha256.
+# Los vectores de trozos idénticos se conservan.
+FORMATO = "2"
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -59,13 +62,13 @@ RE_ENCABEZADO = re.compile(r"^(#{1,4})\s+(.+?)\s*#*\s*$")
 
 
 def frontmatter(texto: str) -> tuple[dict, str]:
-    """Separa el bloque --- clave: valor --- del cuerpo."""
+    """Separa el bloque --- clave: valor --- del cuerpo. Ignora claves anidadas (p. ej. la url de `topic`)."""
     meta: dict[str, str] = {}
     if texto.startswith("---\n"):
         fin = texto.find("\n---", 4)
         if fin != -1:
             for linea in texto[4:fin].splitlines():
-                if ":" in linea:
+                if ":" in linea and not linea[0].isspace():
                     k, v = linea.split(":", 1)
                     meta[k.strip()] = v.strip().strip('"')
             texto = texto[fin + 4:].lstrip("\n")
@@ -186,6 +189,10 @@ def indexar(corrida: Path, db: Path = DB, vectores: bool = True, log=print, vari
     paginas = {p.ruta: p for p in verificar(corrida)}
     con = conectar(db)
     previas = dict(con.execute("SELECT ruta, sha256 FROM paginas"))
+    formato = con.execute("SELECT v FROM meta WHERE k='formato'").fetchone()
+    if previas and (formato[0] if formato else "1") != FORMATO:
+        log("Cambió el formato del índice: se vuelven a trocear todas las páginas.")
+        previas = dict.fromkeys(previas, "")
     nuevas = [r for r in paginas if r not in previas]
     modificadas = [r for r in paginas if r in previas and previas[r] != paginas[r].sha256]
     eliminadas = [r for r in previas if r not in paginas]
@@ -201,6 +208,7 @@ def indexar(corrida: Path, db: Path = DB, vectores: bool = True, log=print, vari
             if i % 200 == 0:
                 log(f"  troceadas {i}/{len(nuevas) + len(modificadas)} páginas")
         con.execute("INSERT OR REPLACE INTO meta VALUES ('corrida', ?)", (corrida.name,))
+        con.execute("INSERT OR REPLACE INTO meta VALUES ('formato', ?)", (FORMATO,))
     log(f"Trozos agregados: {n}. Total en índice: {con.execute('SELECT count(*) FROM trozos').fetchone()[0]}.")
 
     borrados = con.execute(

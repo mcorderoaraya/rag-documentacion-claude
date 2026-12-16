@@ -27,6 +27,24 @@ def test_frontmatter():
     assert cuerpo.startswith("# Hola")
 
 
+def test_frontmatter_ignora_claves_anidadas():
+    meta, cuerpo = frontmatter("---\ntitle: Propia\nurl: https://x/propia\nfeatureMetadata:\n  topic:\n"
+                               "    title: Tema\n    url: https://x/tema\n---\n\nHola")
+    assert (meta["title"], meta["url"], cuerpo) == ("Propia", "https://x/propia", "Hola")
+
+
+def test_cambio_de_formato_rehace_el_indice(tmp_path):
+    corrida, db = _corrida_falsa(tmp_path), tmp_path / "i.sqlite"
+    opciones = dict(db=db, vectores=False, log=lambda *_: None)
+    indexar(corrida, **opciones)
+    assert indexar(corrida, **opciones)["modificadas"] == 0
+    con = conectar(db)
+    con.execute("DELETE FROM meta WHERE k='formato'")      # como un índice anterior a la marca
+    con.commit(); con.close()
+    assert indexar(corrida, **opciones)["modificadas"] == 1
+    assert indexar(corrida, **opciones)["modificadas"] == 0
+
+
 def test_trocear_por_encabezados_y_codigo():
     texto = ("intro " * 20 + "\n\n## Uno\n" + "a " * 40 + "\n```python\n# no es encabezado\nx = 1\n```\n"
              "### Uno punto uno\n" + "b " * 40)
