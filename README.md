@@ -23,9 +23,25 @@ rag\.venv\Scripts\python -m rag servir
 
 `actualizar` descarga la documentación, la verifica y crea el índice. La primera vez tarda unos 30 a 40 minutos. Después abre http://127.0.0.1:8770; el servidor solo escucha en tu equipo.
 
+Para que se encienda solo al entrar a tu sesión de Windows y se recupere si se cae:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File rag\inicio-automatico.ps1
+```
+
+## Agregar artículos
+
+El chat también puede consultar artículos web. Escribe sus enlaces en `fuentes-adicionales.txt`, uno por línea, y ejecuta:
+
+```powershell
+rag\.venv\Scripts\python -m rag extras
+```
+
+La lista trae un artículo de ejemplo, sobre el ciclo de desarrollo de software con IA. Si no lo quieres, borra su línea.
+
 ## Más información
 
-- [Cómo funciona el RAG](rag/README.md): diseño, consumo, límites y pruebas
+- [Cómo funciona el RAG](rag/README.md): diseño, consumo, límites, solución de problemas y pruebas
 - [Guía para NotebookLM](GUIA-PASO-A-PASO.md): descargar, empaquetar y subir
 
 ## Licencia

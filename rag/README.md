@@ -1,6 +1,6 @@
 # RAG local sobre la documentación oficial de Claude
 
-Chat en tu PC que responde preguntas sobre la documentación de `platform.claude.com/docs/en`, usando solo la copia descargada y verificada en `claude-docs/`. Un agente Claude Sonnet 5.5 (esfuerzo medio) busca, lee y responde en Markdown, con enlace a la página oficial de cada dato.
+Chat en tu PC que responde preguntas sobre la documentación de `platform.claude.com/docs/en`, usando solo la copia descargada y verificada en `claude-docs/` y los [artículos adicionales](#artículos-adicionales) que tú agregues. Un agente Claude Sonnet 5.5 (esfuerzo medio) busca, lee y responde en Markdown, con enlace a la fuente de cada dato.
 
 Usa el login de tu suscripción de Claude Code: no necesita API key. Cada pregunta consume cupo de tu suscripción. Es para uso personal; si otras personas lo van a usar, hay que pasar a una API key.
 
@@ -42,10 +42,11 @@ rag\.venv\Scripts\python -m rag actualizar
 
 Hace en cadena:
 1. **descargar**: ejecuta `download-claude-docs.sh` con Git Bash y crea una corrida nueva. Si alguna página falla, se detiene y no indexa.
-2. **verificar**: comprueba estado `OK`, tamaño y sha256 de cada página contra `manifest.tsv`.
-3. **indexar**: reindexa solo las páginas nuevas, modificadas o eliminadas, y calcula vectores solo para los fragmentos nuevos.
+2. **extras**: baja de nuevo los artículos de `fuentes-adicionales.txt`. Si un enlace falla, avisa y sigue.
+3. **verificar**: comprueba estado `OK`, tamaño y sha256 de cada página contra `manifest.tsv`.
+4. **indexar**: reindexa solo las páginas nuevas, modificadas o eliminadas, y calcula vectores solo para los fragmentos nuevos.
 
-También se pueden correr por separado: `descargar`, `verificar`, `indexar`. Con el servidor abierto no hace falta reiniciarlo: recarga el índice en la siguiente pregunta.
+También se pueden correr por separado: `descargar`, `extras`, `verificar`, `indexar`. Con el servidor abierto no hace falta reiniciarlo: recarga el índice en la siguiente pregunta.
 
 ## Artículos adicionales
 
@@ -57,7 +58,27 @@ rag\.venv\Scripts\python -m rag extras
 
 Baja cada artículo, lo convierte a Markdown en `data/extras/`, lo verifica y lo indexa. `actualizar` también los refresca. Si un enlace falla, avisa y conserva la copia anterior; si lo quitas de la lista, sale del índice. Solo sirve para páginas que traen el texto en su HTML, no para PDF ni sitios con inicio de sesión. El chat aclara cuándo una respuesta viene de un artículo y no de la documentación.
 
-Si cambió tu login de Claude Code y el chat responde `Failed to authenticate`, ejecuta `claude auth login`.
+Cada búsqueda suma como máximo 2 fragmentos de artículos a los 5 de la documentación, que conserva su orden.
+
+## Si algo falla
+
+| Qué ves | Qué hacer |
+|---|---|
+| La página no abre | El servidor está apagado. Ejecuta `python -m rag servir` o, si creaste la tarea, reiníciala con el comando de arriba. Revisa `data/logs/servidor.log`: guarda los errores o, si el proceso murió sin aviso, la hora de su última señal |
+| `No arrancó: el puerto 8770 está ocupado` | Ya hay un servidor encendido: abre http://127.0.0.1:8770 |
+| `Failed to authenticate` | Cambió o venció tu login de Claude Code. Ejecuta `claude auth login` |
+| `No está en la documentación descargada` | No es una falla: el chat solo responde con lo indexado. Reformula la pregunta o agrega un artículo que trate el tema |
+| `No hay corridas con manifest.tsv` | Falta descargar la documentación. Ejecuta `python -m rag actualizar` |
+
+## Actualizar el programa
+
+```powershell
+git pull
+rag\.venv\Scripts\python -m pip install -r rag\requirements.txt
+rag\.venv\Scripts\python -m rag extras
+```
+
+Después reinicia el servidor. `extras` también reindexa: si la versión nueva cambió la forma de leer las páginas, rehace el índice solo y conserva los vectores que siguen sirviendo.
 
 ## Cómo funciona
 
@@ -66,7 +87,7 @@ Si cambió tu login de Claude Code y el chat responde `Failed to authenticate`, 
 | `corpus.py` | Elige la última corrida y la verifica contra `manifest.tsv` |
 | `extras.py` | Baja los enlaces de `fuentes-adicionales.txt` y los convierte a Markdown |
 | `indexar.py` | Trocea por encabezados (máx. ~400 tokens) y guarda en `data/index.sqlite`: texto en SQLite FTS5 y vectores `multilingual-e5-small` |
-| `buscar.py` | Búsqueda híbrida: BM25 + similitud de vectores, fusionadas por RRF. La referencia `en/api/` pesa la mitad salvo que la pregunta trate de la API |
+| `buscar.py` | Búsqueda híbrida: BM25 + similitud de vectores, fusionadas por RRF. La referencia `en/api/` pesa la mitad salvo que la pregunta trate de la API. Limita los fragmentos de artículos |
 | `agente.py` | Claude Agent SDK, `claude-sonnet-5-5`, esfuerzo `medium`. Solo dos herramientas: `buscar` y `leer_pagina`. Sin acceso a disco, comandos ni web; no hereda tus `CLAUDE.md`, hooks ni MCP |
 | `registro.py` | Levanta el servidor y guarda el registro en `data/logs/` |
 | `servidor.py` | FastAPI en 127.0.0.1, respuestas en streaming. Rechaza otros hosts y otros orígenes |
@@ -76,12 +97,12 @@ Fragmentos idénticos (frecuentes en la referencia API y en sus versiones para B
 
 ## Requisitos de hardware
 
-Medidos el 2026-12-16 en un Ryzen 7 8745HX (8 núcleos) con el índice completo:
+Medidos el 16 y 17 de diciembre de 2026 en un Ryzen 7 8745HX (8 núcleos) con el índice completo:
 
 | Recurso | Uso medido | Mínimo recomendado |
 |---|---|---|
-| RAM del servidor | ~0,6 GB con el modelo cuantizado q8 (antes 0,9 GB con fp32) | 8 GB en el equipo (4 GB funciona con poco más abierto) |
-| Disco | ~1,4 GB: entorno 0,56 GB, modelo 0,47 GB, índice ~0,2 GB, cada corrida 72 MB | 2 GB libres, más 72 MB por corrida que conserves |
+| RAM del servidor | ~0,6 GB (624 MB tras responder una pregunta) con el modelo cuantizado q8 (antes 0,9 GB con fp32) | 8 GB en el equipo (4 GB funciona con poco más abierto) |
+| Disco | ~1,5 GB: entorno 0,56 GB, modelos 0,58 GB, índice 0,27 GB, cada corrida 74 MB | 2 GB libres, más 74 MB por corrida que conserves |
 | CPU | Búsqueda 67 ms de mediana (p90 94 ms). Primera indexación ~35 min | x86-64 de 4 núcleos o más; en equipos más lentos solo tarda más la indexación |
 | GPU | No usa | — |
 | Red | El agente necesita internet (el modelo corre en Anthropic); la búsqueda es local | Conexión estable |
@@ -122,7 +143,7 @@ Las búsquedas pesaban más que las páginas: cada una devolvía ~10.000 caracte
 
 - "Verificada" significa íntegra (coincide con lo descargado), no vigente: hay páginas de modelos y funciones deprecadas. El agente debe señalarlo cuando la página lo dice.
 - La documentación está en inglés; el agente busca en inglés y responde en español.
-- La primera indexación calcula ~52.000 vectores en CPU (unos 30 a 40 minutos). Las siguientes, solo lo que cambió.
+- La primera indexación calcula unos 53.500 vectores en CPU (unos 30 a 40 minutos). Las siguientes, solo lo que cambió.
 
 ## Pruebas
 
@@ -149,4 +170,6 @@ rag\.venv\Scripts\python -m pip install -r rag\requirements.txt
 rag\.venv\Scripts\python -m rag actualizar
 ```
 
-El modelo de vectores (~470 MB) se descarga a `rag/data/modelos` la primera vez.
+El modelo de vectores se descarga a `rag/data/modelos` la primera vez. Probado el 2026-12-16 desde una copia nueva del repositorio: 38,6 minutos para 1.204 páginas, en el equipo de la tabla de hardware y con otra indexación en paralelo parte del tiempo. Ese equipo ya tenía Python, Git y Claude Code con sesión iniciada.
+
+Para usarlo, sigue en [Uso diario](#uso-diario).
