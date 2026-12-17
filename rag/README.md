@@ -14,6 +14,26 @@ rag\.venv\Scripts\python -m rag servir
 
 Abre http://127.0.0.1:8770. Solo escucha en tu equipo.
 
+### Dejarlo siempre encendido
+
+```powershell
+powershell -ExecutionPolicy Bypass -File rag\inicio-automatico.ps1
+```
+
+Crea la tarea de Windows `AlmaDesign_RAG`, que inicia el servidor al entrar a tu sesión y, si el proceso termina, lo levanta de nuevo en un máximo de 2 minutos. No detecta un proceso que sigue vivo pero no responde: en ese caso, reinícialo.
+
+| Para | Comando |
+|---|---|
+| Reiniciarlo | `Stop-ScheduledTask AlmaDesign_RAG; Start-ScheduledTask AlmaDesign_RAG` |
+| Apagarlo | `Disable-ScheduledTask AlmaDesign_RAG; Stop-ScheduledTask AlmaDesign_RAG` |
+| Volver a encenderlo | `Enable-ScheduledTask AlmaDesign_RAG; Start-ScheduledTask AlmaDesign_RAG` |
+
+Después de cambiar el código hay que reiniciarlo; después de actualizar la documentación, no.
+
+### Registro
+
+`data/logs/servidor.log` guarda arranques, cierres, peticiones y errores (hasta 6 archivos de 1 MB), sin el texto de preguntas ni respuestas. Si el proceso murió sin aviso, el arranque siguiente anota la hora de su última señal, con un margen de 30 segundos.
+
 ## Actualizar la documentación
 
 ```powershell
@@ -48,6 +68,7 @@ Si cambió tu login de Claude Code y el chat responde `Failed to authenticate`, 
 | `indexar.py` | Trocea por encabezados (máx. ~400 tokens) y guarda en `data/index.sqlite`: texto en SQLite FTS5 y vectores `multilingual-e5-small` |
 | `buscar.py` | Búsqueda híbrida: BM25 + similitud de vectores, fusionadas por RRF. La referencia `en/api/` pesa la mitad salvo que la pregunta trate de la API |
 | `agente.py` | Claude Agent SDK, `claude-sonnet-5-5`, esfuerzo `medium`. Solo dos herramientas: `buscar` y `leer_pagina`. Sin acceso a disco, comandos ni web; no hereda tus `CLAUDE.md`, hooks ni MCP |
+| `registro.py` | Levanta el servidor y guarda el registro en `data/logs/` |
 | `servidor.py` | FastAPI en 127.0.0.1, respuestas en streaming. Rechaza otros hosts y otros orígenes |
 | `web/` | Landing y chat (Norma Gráfica v005). Markdown saneado con DOMPurify; dibuja los bloques ```mermaid (Mermaid 12.4.1 local, modo `strict`), con botón para ver el código y descargar el SVG; exporta la conversación a `.md` con el código Mermaid, que Obsidian y GitHub también dibujan |
 

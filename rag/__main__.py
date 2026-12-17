@@ -43,7 +43,8 @@ def descargar() -> None:
 
 
 def main() -> None:
-    sys.stdout.reconfigure(encoding="utf-8")
+    if sys.stdout is not None:                     # con pythonw no hay consola
+        sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="python -m rag", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("comando", choices=["verificar", "indexar", "descargar", "extras", "actualizar", "servir", "buscar"])
@@ -68,9 +69,8 @@ def main() -> None:
             for r in Buscador().buscar(a.texto or "", k=8):
                 print(f"{r['puntaje']:.4f}  {r['ruta']}  §{r['seccion']}")
         elif a.comando == "servir":
-            import uvicorn
-            from .servidor import app
-            uvicorn.run(app, host="127.0.0.1", port=a.puerto, log_level="info")
+            from .registro import servir
+            servir(a.puerto)
     except CorpusError as e:
         sys.exit(f"ERROR de corpus: {e}")
     except ExtraError as e:

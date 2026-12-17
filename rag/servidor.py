@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -18,6 +19,8 @@ HOSTS = ["127.0.0.1", "localhost"]
 # style-src admite estilos en línea porque Mermaid los escribe dentro de cada SVG. Los scripts siguen solo 'self'.
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+
+log = logging.getLogger("rag.chat")
 
 app = FastAPI(title="RAG documentación Claude", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)   # bloquea DNS rebinding
@@ -75,6 +78,11 @@ async def chat(p: Pregunta, request: Request):
 
     async def eventos():
         async for ev in a.responder(p.pregunta, p.sesion):
+            if ev["tipo"] == "error":
+                log.error("Error en el chat: %s", ev["texto"])
+            elif ev["tipo"] == "fin":
+                log.info("Respuesta en %.1f s, %s turnos%s", ev["duracion_ms"] / 1000, ev["turnos"],
+                         ", terminó con error" if ev["error"] else "")
             yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(eventos(), media_type="text/event-stream",
